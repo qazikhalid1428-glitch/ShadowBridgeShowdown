@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Shadow Bridge Showdown</title>
+<style>
+    body { margin: 0; background:black; overflow: hidden; }
+    canvas { display: block; margin: auto; }
+</style>
+</head>
+
+<body>
+<canvas id="game" width="900" height="500"></canvas>
+
+<script>
+// --------------------------------------------------
+// CANVAS
+// --------------------------------------------------
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// --------------------------------------------------
+// TITLE SCREEN STATE
+// --------------------------------------------------
+let gameStarted = false;
+
+let startBtn = {
+    x: 300,
+    y: 320,
+    w: 300,
+    h: 80
+};
+
+function drawTitleScreen() {
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, 900, 500);
+
+    ctx.fillStyle = "red";
+    ctx.font = "70px Impact";
+    ctx.textAlign = "center";
+    ctx.fillText("SHADOW BRIDGE SHOWDOWN", 450, 150);
+
+    ctx.font = "40px Impact";
+    ctx.fillText("By IQ-1 Studios", 450, 230);
+
+    ctx.fillStyle = "#550000";
+    ctx.fillRect(startBtn.x, startBtn.y, startBtn.w, startBtn.h);
+
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(startBtn.x, startBtn.y, startBtn.w, startBtn.h);
+
+    ctx.fillStyle = "white";
+    ctx.font = "50px Impact";
+    ctx.fillText("START", 450, 375);
+}
+
+// FIX CLICK DETECTION
+canvas.addEventListener("click", function(e) {
+    if (gameStarted) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+
+    let mx = (e.clientX - rect.left) * scaleX;
+    let my = (e.clientY - rect.top) * scaleY;
+
+    if (mx > startBtn.x && mx < startBtn.x + startBtn.w &&
+        my > startBtn.y && my < startBtn.y + startBtn.h) {
+        gameStarted = true;
+    }
+});
+
+// --------------------------------------------------
+// IMAGES
+// --------------------------------------------------
+const bg = new Image();
+bg.src = "stage1.jpg";
+
+const sprite1 = new Image();
+sprite1.src = "p1.jpg";
+
+const sprite2 = new Image();
+sprite2.src = "p2.jpg";
+
+// --------------------------------------------------
+// BACKGROUND DRAW
+// --------------------------------------------------
+function drawBackground() {
+    let iw = bg.width, ih = bg.height;
+    let cw = canvas.width, ch = canvas.height;
+    let scale = Math.max(cw / iw, ch / ih);
+    let nw = iw * scale;
+    let nh = ih * scale;
+    let ox = (cw - nw) / 2;
+    let oy = (ch - nh) / 2;
+    ctx.drawImage(bg, ox, oy, nw, nh);
+}
+
+// --------------------------------------------------
+// ROUND SYSTEM (1 sec each)
+// --------------------------------------------------
+let roundState = "ROUND";  
+let roundTimer = 60;       
+
+function drawRoundText() {
+    ctx.fillStyle = "white";
+    ctx.font = "70px Impact";
+    ctx.textAlign = "center";
+
+    if (roundState === "ROUND") {
+        ctx.fillText("ROUND 1", canvas.width/2, canvas.height/2);
+    }
+    else if (roundState === "FIGHT") {
+        ctx.fillStyle = "yellow";
+        ctx.fillText("FIGHT!", canvas.width/2, canvas.height/2);
+    }
+}
+
+// --------------------------------------------------
+// PLAYER CLASS
+// --------------------------------------------------
+class Player {
+    constructor(x, sprite, scale, facing) {
+        this.x = x;
+        this.y = 355;
+        this.vy = 0;
+        this.onGround = true;
+        this.sprite = sprite;
+        this.scale = scale;
+        this.facing = facing;
+        this.hp = 300;
+        this.lastHitTime = 0;
+        this.hitFlash = false;
+    }
+
+    update() {
+        if (!this.onGround) {
+            this.vy += 0.6;
+            this.y += this.vy;
+            if (this.y >= 355) {
+                this.y = 355;
+                this.vy = 0;
+                this.onGround = true;
+            }
+        }
+    }
+
+    jump() {
+        if (this.onGround) {
+            this.vy = -12;
+            this.onGround = false;
+        }
+    }
+
+    draw() {
+        let w = this.sprite.width * this.scale;
+        let h = this.sprite.height * this.scale;
+        let dx = this.x - w/2;
+        let dy = this.y - h;
+
+        ctx.save();
+        if (this.facing === "left") {
+            ctx.translate(dx + w/2, 0);
+            ctx.scale(-1, 1);
+            ctx.translate(-(dx + w/2), 0);
+        }
+
+        if (this.hitFlash) ctx.globalAlpha = 0.6;
+
+        ctx.drawImage(this.sprite, dx, dy, w, h);
+        ctx.restore();
+        ctx.globalAlpha = 1;
+    }
+
+    getHit(dmg) {
+        this.hp -= dmg;
+        this.hitFlash = true;
+        setTimeout(() => (this.hitFlash = false), 150);
+        if (this.hp < 0) this.hp = 0;
+    }
+}
+
+// --------------------------------------------------
+// PLAYERS
+// --------------------------------------------------
+let p1 = new Player(200, sprite1, 0.12, "right");
+let p2 = new Player(700, sprite2, 0.12, "left");
+
+// --------------------------------------------------
+// INPUT
+// --------------------------------------------------
+let keys = {};
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+// --------------------------------------------------
+// IMPACT FX
+// --------------------------------------------------
+let fxList = [];
+
+function spawnImpact(x, y, type) {
+    fxList.push({ x, y, type, timer: 100 });
+}
+
+function drawImpactFx() {
+    for (let fx of fxList) {
+        ctx.globalAlpha = fx.timer / 100;
+
+        if (fx.type === "punch") {
+            ctx.fillStyle = "white";
+            ctx.beginPath();
+            ctx.arc(fx.x, fx.y, 10, 0, Math.PI*2);
+            ctx.fill();
+        } else {
+            ctx.fillStyle = "yellow";
+            ctx.fillRect(fx.x - 20, fx.y - 3, 40, 6);
+        }
+
+        fx.timer -= 8;
+    }
+    ctx.globalAlpha = 1;
+    fxList = fxList.filter(f => f.timer > 0);
+}
+
+// --------------------------------------------------
+// FINISH HIM (2 seconds only)
+// --------------------------------------------------
+let finishTextTimer = 0;
+let finishShown = false;
+
+function drawFinishHim() {
+    if (finishTextTimer > 0) {
+        ctx.fillStyle = "red";
+        ctx.font = "90px Impact";
+        ctx.textAlign = "center";
+        ctx.fillText("FINISH HIM!", canvas.width/2, canvas.height/2);
+        finishTextTimer--;
+    }
+}
+
+// --------------------------------------------------
+// KO SYSTEM
+// --------------------------------------------------
+let gameOver = false;
+let shake = 0;
+let koTimer = 0;
+
+function triggerKO() {
+    gameOver = true;
+    shake = 20;
+    koTimer = 180;
+}
+
+function applyShake() {
+    if (shake > 0) {
+        ctx.translate(
+            (Math.random() - 0.5) * shake,
+            (Math.random() - 0.5) * shake
+        );
+        shake *= 0.9;
+        if (shake < 1) shake = 0;
+    }
+}
+
+// --------------------------------------------------
+// HIT SYSTEM
+// --------------------------------------------------
+function attemptHit(attacker, defender, range, dmg, type) {
+    let now = performance.now();
+    if (now - attacker.lastHitTime < 250) return;
+
+    if (Math.abs(attacker.x - defender.x) < range) {
+        defender.getHit(dmg);
+        attacker.lastHitTime = now;
+
+        // FINISH HIM triggers once for 2 sec
+        if (defender.hp < 150 && !finishShown) {
+            finishTextTimer = 120;
+            finishShown = true;
+        }
+
+        // FX
+        let fxX = attacker.facing === "right" ? attacker.x + 40 : attacker.x - 40;
+        let fxY = attacker.y - 50;
+        spawnImpact(fxX, fxY, type);
+
+        if (defender.hp <= 0) triggerKO();
+    }
+}
+
+// --------------------------------------------------
+// HUD
+// --------------------------------------------------
+function drawHP() {
+    ctx.fillStyle = "#333";
+    ctx.fillRect(20, 20, 300, 20);
+    ctx.fillRect(580, 20, 300, 20);
+
+    ctx.fillStyle = p1.hp > 200 ? "lime" : p1.hp > 100 ? "yellow" : "red";
+    ctx.fillRect(20, 20, (p1.hp / 300) * 300, 20);
+
+    ctx.fillStyle = p2.hp > 200 ? "lime" : p2.hp > 100 ? "yellow" : "red";
+    ctx.fillRect(580 + (300 - (p2.hp / 300) * 300), 20, (p2.hp / 300) * 300, 20);
+}
+
+function drawKO() {
+    if (koTimer > 0) {
+        ctx.fillStyle = "red";
+        ctx.font = "80px Impact";
+        ctx.textAlign = "center";
+        ctx.fillText("KNOCKOUT!", canvas.width/2, canvas.height/2);
+        koTimer--;
+    }
+}
+
+// --------------------------------------------------
+// RESTART SYSTEM
+// --------------------------------------------------
+document.addEventListener("keydown", e => {
+    if (e.key === "r") restartGame();
+});
+
+function restartGame() {
+    p1 = new Player(200, sprite1, 0.12, "right");
+    p2 = new Player(700, sprite2, 0.12, "left");
+
+    finishTextTimer = 0;
+    finishShown = false;
+
+    gameOver = false;
+    shake = 0;
+    fxList = [];
+    koTimer = 0;
+
+    roundState = "ROUND";
+    roundTimer = 60;
+}
+
+// --------------------------------------------------
+// GAME LOOP
+// --------------------------------------------------
+function gameLoop() {
+
+    ctx.save();
+
+    // TITLE SCREEN
+    if (!gameStarted) {
+        drawTitleScreen();
+        ctx.restore();
+        requestAnimationFrame(gameLoop);
+        return;
+    }
+
+    applyShake();
+    drawBackground();
+    drawHP();
+
+    // ROUND TEXT
+    if (roundState !== "PLAY" && roundState !== "KO") {
+        drawRoundText();
+        roundTimer--;
+        if (roundTimer <= 0) {
+            if (roundState === "ROUND") {
+                roundState = "FIGHT";
+                roundTimer = 60;
+            } else if (roundState === "FIGHT") {
+                roundState = "PLAY";
+            }
+        }
+    }
+
+    // GAMEPLAY
+    if (!gameOver && roundState === "PLAY") {
+        if (keys["a"]) p1.x -= 4;
+        if (keys["d"]) p1.x += 4;
+        if (keys["w"]) p1.jump();
+        if (keys["g"]) attemptHit(p1, p2, 70, 6, "punch");
+        if (keys["f"]) attemptHit(p1, p2, 95, 10, "kick");
+
+        if (keys["ArrowLeft"]) p2.x -= 4;
+        if (keys["ArrowRight"]) p2.x += 4;
+        if (keys["ArrowUp"]) p2.jump();
+        if (keys["l"]) attemptHit(p2, p1, 70, 6, "punch");
+        if (keys["k"]) attemptHit(p2, p1, 95, 10, "kick");
+    }
+
+    p1.update();
+    p2.update();
+
+    p1.draw();
+    p2.draw();
+
+    drawImpactFx();
+    drawKO();
+    drawFinishHim();
+
+    ctx.restore();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+
+</body>
+</html>
